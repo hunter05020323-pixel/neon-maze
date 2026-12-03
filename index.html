@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#04060c">
+<title>光軌迷宮</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;800&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 冷靜、精準的科技感遊戲機
+   IDEA: 一塊發光的電路板，球是一顆在走線間滾動的光子
+   PICTURE: 正方形霓虹迷宮就是主畫面，撞牆的那段走線會亮起來
+   COLOUR and TYPE: 深黑藍底、青色光軌、洋紅色出口；Orbitron + Noto Sans TC
+   LAYOUT: 標題 → 數據列 → 迷宮 → 控制鈕，單欄置中 */
+:root{color-scheme:dark;--bg:#04060c;--ink:#d8f6ff;--cy:#22e6ff;--mg:#ff2bd6;--dim:#7d9cb0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -10%,#0b2a3e 0,#04060c 62%) fixed,var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body::before{content:"";position:fixed;inset:0;background-image:linear-gradient(rgba(34,230,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(34,230,255,.05) 1px,transparent 1px);background-size:32px 32px;pointer-events:none}
+.wrap{position:relative;max-width:600px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:12px}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1{margin:0;font:800 clamp(24px,6.5vw,34px)/1.05 Orbitron,"Noto Sans TC",sans-serif;color:#fff;text-shadow:0 0 14px var(--cy)}
+.mode{font-size:13px;color:var(--dim)}
+.mode b{color:var(--cy);font-weight:700}
+.hud{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.hud div{border:1px solid rgba(34,230,255,.22);background:rgba(6,18,30,.75);border-radius:8px;padding:6px 10px}
+.hud span{display:block;font-size:13px;color:var(--dim)}
+.hud b{font:500 clamp(15px,4.4vw,20px)/1.2 Orbitron,monospace;color:#fff;white-space:nowrap}
+.stage{position:relative;aspect-ratio:1;width:100%;border-radius:14px;border:1px solid rgba(34,230,255,.4);box-shadow:0 0 34px rgba(34,230,255,.16),inset 0 0 50px rgba(34,230,255,.07);background:#02040a;overflow:hidden;touch-action:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:22px;text-align:center;background:rgba(2,4,10,.84);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.ov[hidden]{display:none}
+.ov h2{margin:0;font:800 clamp(26px,8vw,44px)/1.05 Orbitron,"Noto Sans TC",sans-serif;color:#fff;text-shadow:0 0 18px var(--cy)}
+.ov p{margin:0;color:#a9c7d6;max-width:28em;font-size:15px}
+.ov .stat{font:500 16px Orbitron,"Noto Sans TC",monospace;color:var(--ink)}
+button{font:700 16px "Noto Sans TC",sans-serif;color:var(--ink);background:rgba(8,28,44,.85);border:1px solid rgba(34,230,255,.45);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--mg);outline-offset:2px}
+button:active{transform:translateY(1px)}
+.go{background:var(--cy);color:#00131a;border:0;box-shadow:0 0 22px rgba(34,230,255,.8);padding:0 32px;font-size:18px}
+.bar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+button[aria-pressed=false]{opacity:.45;border-style:dashed}
+.tip{font-size:13px;color:var(--dim);margin:0}
+@media (prefers-reduced-motion:reduce){.go{box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>光軌迷宮</h1>
+    <div class="mode">操控：<b id="mode">尚未開始</b></div>
+  </header>
+  <div class="hud">
+    <div><span>關卡</span><b id="hLv">1</b></div>
+    <div><span>時間</span><b id="hTime">0.0</b></div>
+    <div><span>撞牆</span><b id="hHit">0</b></div>
+    <div><span>最佳</span><b id="hBest">—</b></div>
+  </div>
+  <div class="stage" id="stage">
+    <canvas id="cv"></canvas>
+    <div class="ov" id="ovStart">
+      <h2>光軌迷宮</h2>
+      <p>傾斜手機讓光球滾動，把它送進粉紅色的傳送門。撞到牆壁時光軌會亮起，還會發出音效。</p>
+      <p>沒有陀螺儀的話：可以用方向鍵或 WASD，也可以在迷宮上按住拖曳。</p>
+      <button class="go" id="bStart">開始遊戲</button>
+    </div>
+    <div class="ov" id="ovWin" hidden>
+      <h2 id="wTitle">過關</h2>
+      <div class="stat" id="wStat"></div>
+      <button class="go" id="bNext">下一關</button>
+    </div>
+  </div>
+  <div class="bar">
+    <button id="bMusic" aria-pressed="true">音樂</button>
+    <button id="bSfx" aria-pressed="true">音效</button>
+    <button id="bCal">校正水平</button>
+    <button id="bReset">重來</button>
+  </div>
+  <p class="tip" id="tip">提示：先把手機平放在習慣的角度，再按「校正水平」。</p>
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d'),stage=$('stage');
+const layer=document.createElement('canvas'),lctx=layer.getContext('2d');
+let W=0,DPR=1;
+let N=6,walls=[],ball,level=1,elapsed=0,hits=0,running=false,trail=[],sparks=[];
+const R=.26;
+
+/* ---------- 迷宮產生（深度優先） ---------- */
+function gen(n){
+  const seen=new Array(n*n).fill(false),E=Array.from({length:n*n},()=>({r:true,b:true}));
+  const st=[0];seen[0]=true;
+  while(st.length){
+    const c=st[st.length-1],x=c%n,y=(c/n)|0,nb=[];
+    if(x>0&&!seen[c-1])nb.push(c-1);
+    if(x<n-1&&!seen[c+1])nb.push(c+1);
+    if(y>0&&!seen[c-n])nb.push(c-n);
+    if(y<n-1&&!seen[c+n])nb.push(c+n);
+    if(!nb.length){st.pop();continue}
+    const k=nb[Math.random()*nb.length|0];
+    if(k===c+1)E[c].r=false;else if(k===c-1)E[k].r=false;else if(k===c+n)E[c].b=false;else E[k].b=false;
+    seen[k]=true;st.push(k);
+  }
+  const T=.14,h=T/2,ws=[{x:-h,y:-h,w:n+T,h:T},{x:-h,y:n-h,w:n+T,h:T},{x:-h,y:-h,w:T,h:n+T},{x:n-h,y:-h,w:T,h:n+T}];
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const e=E[y*n+x];
+    if(e.r&&x<n-1)ws.push({x:x+1-h,y:y-h,w:T,h:1+T});
+    if(e.b&&y<n-1)ws.push({x:x-h,y:y+1-h,w:1+T,h:T});
+  }
+  ws.forEach(w=>{w.g=0;w.cd=0});
+  return ws;
+}
+const scale=()=>W/(N+.5),off=()=>scale()*.25;
+
+/* ---------- 靜態圖層 ---------- */
+function bake(){
+  if(!W)return;
+  layer.width=W*DPR;layer.height=W*DPR;
+  const c=lctx,s=scale(),o=off();
+  c.setTransform(DPR,0,0,DPR,0,0);c.clearRect(0,0,W,W);
+  c.strokeStyle='rgba(34,230,255,.07)';c.lineWidth=1;c.beginPath();
+  for(let i=0;i<=N;i++){c.moveTo(o+i*s,o);c.lineTo(o+i*s,o+N*s);c.moveTo(o,o+i*s);c.lineTo(o+N*s,o+i*s)}
+  c.stroke();
+  c.shadowColor='rgba(34,230,255,.8)';c.shadowBlur=8;c.fillStyle='#1aa9c4';
+  for(const w of walls)c.fillRect(o+w.x*s,o+w.y*s,w.w*s,w.h*s);
+  c.shadowBlur=0;c.fillStyle='rgba(200,250,255,.55)';
+  for(const w of walls){
+    if(w.w>w.h)c.fillRect(o+w.x*s,o+(w.y+w.h/2)*s-.5,w.w*s,1);
+    else c.fillRect(o+(w.x+w.w/2)*s-.5,o+w.y*s,1,w.h*s);
+  }
+}
+function resize(){
+  const r=stage.getBoundingClientRect();
+  DPR=Math.min(2,window.devicePixelRatio||1);W=r.width;
+  cv.width=W*DPR;cv.height=W*DPR;bake();
+}
+const ro=new ResizeObserver(resize);ro.observe(stage);
+
+/* ---------- 關卡 ---------- */
+function bestKey(){return 'neonmaze-best-'+level}
+function getBest(){try{return parseFloat(localStorage.getItem(bestKey()))||null}catch(e){return null}}
+function setBest(v){try{localStorage.setItem(bestKey(),String(v))}catch(e){}}
+function newLevel(){
+  N=Math.min(5+level,14);walls=gen(N);
+  ball={x:.5,y:.5,vx:0,vy:0};elapsed=0;hits=0;trail=[];sparks=[];
+  $('hLv').textContent=level;$('hHit').textContent=0;
+  const b=getBest();$('hBest').textContent=b?b.toFixed(1):'—';
+  bake();
+}
+
+/* ---------- 輸入：陀螺儀 / 鍵盤 / 拖曳 ---------- */
+let ori=null,base={x:0,y:0},gotSensor=false;
+const keys={},drag={on:false,sx:0,sy:0,x:0,y:0};
+window.addEventListener('deviceorientation',e=>{if(e.beta==null||e.gamma==null)return;ori=e;if(!gotSensor){gotSensor=true;base=raw();setMode()}});
+function raw(){
+  if(!ori)return{x:0,y:0};
+  const g=ori.gamma,b=ori.beta;
+  const a=(screen.orientation&&screen.orientation.angle)!=null?screen.orientation.angle:(window.orientation||0);
+  if(a===90)return{x:b,y:-g};
+  if(a===-90||a===270)return{x:-b,y:g};
+  if(a===180)return{x:-g,y:-b};
+  return{x:g,y:b};
+}
+const clamp=(v,m)=>Math.max(-m,Math.min(m,v));
+function input(){
+  const kx=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0);
+  const ky=(keys.ArrowDown||keys.s?1:0)-(keys.ArrowUp||keys.w?1:0);
+  if(kx||ky)return{x:kx,y:ky};
+  if(drag.on)return{x:clamp(drag.x,1),y:clamp(drag.y,1)};
+  if(ori){const r=raw();return{x:clamp((r.x-base.x)/22,1.2),y:clamp((r.y-base.y)/22,1.2)}}
+  return{x:0,y:0};
+}
+window.addEventListener('keydown',e=>{const k=e.key.length===1?e.key.toLowerCase():e.key;if(k in{ArrowUp:1,ArrowDown:1,ArrowLeft:1,ArrowRight:1}||'wasd'.includes(k)){keys[k]=true;e.preventDefault()}});
+window.addEventListener('keyup',e=>{const k=e.key.length===1?e.key.toLowerCase():e.key;keys[k]=false});
+stage.addEventListener('pointerdown',e=>{if(e.target!==cv)return;drag.on=true;drag.sx=e.clientX;drag.sy=e.clientY;drag.x=drag.y=0;cv.setPointerCapture(e.pointerId)});
+stage.addEventListener('pointermove',e=>{if(!drag.on)return;const k=W*.18||60;drag.x=(e.clientX-drag.sx)/k;drag.y=(e.clientY-drag.sy)/k});
+const endDrag=()=>{drag.on=false;drag.x=drag.y=0};
+stage.addEventListener('pointerup',endDrag);stage.addEventListener('pointercancel',endDrag);
+function setMode(){$('mode').textContent=gotSensor?'陀螺儀':'鍵盤／拖曳';$('tip').textContent=gotSensor?'提示：先把手機拿在舒服的角度，再按「校正水平」。':'這裡讀不到陀螺儀：請用手機透過 https 網址開啟。現在可以先用方向鍵或在迷宮上拖曳來玩。'}
+async function askSensor(){
+  try{
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      await DeviceOrientationEvent.requestPermission();
+    }
+  }catch(e){}
+  setTimeout(setMode,700);
+}
+
+/* ---------- 音效與背景音樂（Web Audio 即時合成） ---------- */
+let AC=null,master,musicG,sfxG,arpBus,noiseBuf,musicOn=true,sfxOn=true,step=0,nextT=0,schedTimer=null,lastSnd=0;
+const mf=m=>440*Math.pow(2,(m-69)/12);
+const CH=[[69,72,76],[65,69,72],[67,72,76],[67,71,74]],BS=[45,41,48,43];
+function initAudio(){
+  if(AC){AC.resume();return}
+  const A=window.AudioContext||window.webkitAudioContext;if(!A)return;
+  AC=new A();
+  master=AC.createGain();master.gain.value=.8;
+  const comp=AC.createDynamicsCompressor();master.connect(comp);comp.connect(AC.destination);
+  musicG=AC.createGain();musicG.gain.value=.3;musicG.connect(master);
+  sfxG=AC.createGain();sfxG.gain.value=.9;sfxG.connect(master);
+  arpBus=AC.createGain();arpBus.connect(musicG);
+  const dl=AC.createDelay(),fb=AC.createGain();dl.delayTime.value=60/112*.75;fb.gain.value=.32;
+  arpBus.connect(dl);dl.connect(fb);fb.connect(dl);dl.connect(musicG);
+  noiseBuf=AC.createBuffer(1,AC.sampleRate*.5,AC.sampleRate);
+  const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  nextT=AC.currentTime+.1;schedTimer=setInterval(sched,25);
+}
+function tone(m,t,dur,type,v,cut,out){
+  const o=AC.createOscillator(),g=AC.createGain(),f=AC.createBiquadFilter();
+  o.type=type;o.frequency.value=mf(m);f.type='lowpass';f.frequency.value=cut;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.006);g.gain.exponentialRampToValueAtTime(.0004,t+dur);
+  o.connect(f);f.connect(g);g.connect(out);o.start(t);o.stop(t+dur+.03);
+}
+function noise(t,dur,v,ft,fq,out){
+  const n=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();
+  n.buffer=noiseBuf;f.type=ft;f.frequency.value=fq;
+  g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0004,t+dur);
+  n.connect(f);f.connect(g);g.connect(out);n.start(t);n.stop(t+dur+.02);
+}
+function kick(t){
+  const o=AC.createOscillator(),g=AC.createGain();
+  o.frequency.setValueAtTime(130,t);o.frequency.exponentialRampToValueAtTime(42,t+.14);
+  g.gain.setValueAtTime(.55,t);g.gain.exponentialRampToValueAtTime(.0004,t+.22);
+  o.connect(g);g.connect(musicG);o.start(t);o.stop(t+.25);
+}
+function playStep(s,t){
+  const bar=(s/16)|0,i=s%16,ch=CH[bar];
+  const p=[0,1,2,3,2,1,0,2][i%8],m=p===3?ch[0]+12:ch[p];
+  tone(m,t,.14,'sawtooth',.06,1800+Math.sin(s/10)*900,arpBus);
+  if(i%2===0)tone(BS[bar],t,.2,'square',.09,420,musicG);
+  if(i===0)ch.forEach(n=>tone(n-12,t,2.1,'triangle',.03,1200,musicG));
+  if(i%4===0)kick(t);
+  if(i%4===2)noise(t,.05,.09,'highpass',7000,musicG);
+  if(i===12&&bar%2)noise(t,.12,.12,'bandpass',1800,musicG);
+}
+function sched(){
+  if(!AC)return;
+  const sp=60/112/4;
+  while(nextT<AC.currentTime+.15){playStep(step,nextT);nextT+=sp;step=(step+1)%64}
+}
+function hitSound(imp){
+  if(!AC||!sfxOn)return;
+  const t=AC.currentTime;if(t-lastSnd<.045)return;lastSnd=t;
+  const k=Math.min(1,imp/6);
+  const o=AC.createOscillator(),g=AC.createGain();
+  o.type='triangle';o.frequency.setValueAtTime(520+1100*k,t);o.frequency.exponentialRampToValueAtTime(160+260*k,t+.16);
+  g.gain.setValueAtTime(.08+.3*k,t);g.gain.exponentialRampToValueAtTime(.0004,t+.2);
+  o.connect(g);g.connect(sfxG);o.start(t);o.stop(t+.22);
+  noise(t,.06,.06+.3*k,'bandpass',2200+3500*k,sfxG);
+}
+function winSound(){
+  if(!AC||!sfxOn)return;
+  const t=AC.currentTime;[72,76,79,84,88].forEach((m,i)=>tone(m,t+i*.08,.35,'square',.09,3000,sfxG));
+}
+
+/* ---------- 物理 ---------- */
+function hit(w,imp,cx,cy,nx,ny){
+  w.g=Math.min(1,.35+imp/4);
+  if(w.cd<=0){hits++;$('hHit').textContent=hits;w.cd=.12}
+  hitSound(imp);
+  if(navigator.vibrate&&imp>1.5)try{navigator.vibrate(Math.min(35,imp*6))}catch(e){}
+  const c=Math.min(12,3+imp*2|0);
+  for(let i=0;i<c;i++){
+    const a=Math.atan2(ny,nx)+(Math.random()-.5)*2.2,sp=1+Math.random()*imp*.8;
+    sparks.push({x:cx,y:cy,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,l:.35+Math.random()*.25});
+  }
+}
+function collide(){
+  for(const w of walls){
+    const cx=Math.max(w.x,Math.min(ball.x,w.x+w.w)),cy=Math.max(w.y,Math.min(ball.y,w.y+w.h));
+    const dx=ball.x-cx,dy=ball.y-cy,d2=dx*dx+dy*dy;
+    if(d2>=R*R||d2<1e-10)continue;
+    const d=Math.sqrt(d2),nx=dx/d,ny=dy/d;
+    ball.x+=nx*(R-d);ball.y+=ny*(R-d);
+    const vn=ball.vx*nx+ball.vy*ny;
+    if(vn<0){
+      ball.vx-=1.5*vn*nx;ball.vy-=1.5*vn*ny;
+      if(-vn>.7)hit(w,-vn,cx,cy,nx,ny);
+    }
+  }
+}
+function update(dt){
+  const a=input(),G=16;
+  ball.vx+=a.x*G*dt;ball.vy+=a.y*G*dt;
+  const fr=Math.pow(.55,dt);ball.vx*=fr;ball.vy*=fr;
+  const sp=Math.hypot(ball.vx,ball.vy),MAX=10;
+  if(sp>MAX){ball.vx*=MAX/sp;ball.vy*=MAX/sp}
+  const n=Math.max(1,Math.ceil(Math.hypot(ball.vx,ball.vy)*dt/.08)),h=dt/n;
+  for(let i=0;i<n;i++){ball.x+=ball.vx*h;ball.y+=ball.vy*h;collide()}
+  elapsed+=dt;$('hTime').textContent=elapsed.toFixed(1);
+  trail.push({x:ball.x,y:ball.y});if(trail.length>14)trail.shift();
+  if(Math.hypot(ball.x-(N-.5),ball.y-(N-.5))<.32)win();
+}
+function win(){
+  running=false;winSound();
+  const b=getBest(),rec=!b||elapsed<b;if(rec)setBest(elapsed);
+  $('hBest').textContent=(rec?elapsed:b).toFixed(1);
+  $('wTitle').textContent='第 '+level+' 關完成';
+  $('wStat').textContent=elapsed.toFixed(1)+' 秒　撞牆 '+hits+' 次'+(rec?'　新紀錄':'');
+  $('ovWin').hidden=false;$('bNext').focus();
+}
+
+/* ---------- 繪圖 ---------- */
+function draw(now){
+  if(!W)return;
+  const s=scale(),o=off(),X=v=>o+v*s;
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.clearRect(0,0,W,W);
+  const gx=X(N-.5),gy=X(N-.5),pu=.5+.5*Math.sin(now/280);
+  const gr=ctx.createRadialGradient(gx,gy,0,gx,gy,s*.6);
+  gr.addColorStop(0,'rgba(255,43,214,.9)');gr.addColorStop(.45,'rgba(255,43,214,.35)');gr.addColorStop(1,'rgba(255,43,214,0)');
+  ctx.fillStyle=gr;ctx.beginPath();ctx.arc(gx,gy,s*.6,0,7);ctx.fill();
+  ctx.strokeStyle='rgba(255,140,235,'+(.5+.5*pu)+')';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(gx,gy,s*(.22+.1*pu),0,7);ctx.stroke();
+  ctx.beginPath();ctx.arc(gx,gy,s*(.36-.06*pu),now/400,now/400+4);ctx.stroke();
+  ctx.drawImage(layer,0,0,W,W);
+  ctx.save();ctx.globalCompositeOperation='lighter';ctx.shadowColor='#22e6ff';
+  for(const w of walls){
+    if(w.g<.02)continue;
+    ctx.shadowBlur=30*w.g;ctx.fillStyle='rgba(170,248,255,'+w.g+')';
+    const p=.06*w.g;ctx.fillRect(X(w.x-p),X(w.y-p),(w.w+2*p)*s,(w.h+2*p)*s);
+  }
+  ctx.shadowBlur=0;
+  for(const p of sparks){ctx.fillStyle='rgba(150,245,255,'+Math.min(1,p.l*2.5)+')';ctx.fillRect(X(p.x)-1.5,X(p.y)-1.5,3,3)}
+  trail.forEach((t,i)=>{const k=i/trail.length;ctx.fillStyle='rgba(34,230,255,'+(k*.25)+')';ctx.beginPath();ctx.arc(X(t.x),X(t.y),R*s*k,0,7);ctx.fill()});
+  ctx.restore();
+  if(!ball)return;
+  const bx=X(ball.x),by=X(ball.y),br=R*s;
+  ctx.shadowColor='#22e6ff';ctx.shadowBlur=18;
+  const bg=ctx.createRadialGradient(bx-br*.35,by-br*.35,br*.1,bx,by,br);
+  bg.addColorStop(0,'#ffffff');bg.addColorStop(.45,'#9ff6ff');bg.addColorStop(1,'#0fa3c2');
+  ctx.fillStyle=bg;ctx.beginPath();ctx.arc(bx,by,br,0,7);ctx.fill();ctx.shadowBlur=0;
+}
+let last=0;
+function loop(now){
+  const dt=Math.min(.033,(now-last)/1000||0);last=now;
+  if(running&&ball)update(dt);
+  const dec=Math.pow(.04,dt);
+  for(const w of walls){w.g*=dec;w.cd-=dt}
+  for(const p of sparks){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.92;p.vy*=.92;p.l-=dt}
+  sparks=sparks.filter(p=>p.l>0);
+  draw(now);requestAnimationFrame(loop);
+}
+
+/* ---------- 螢幕常亮（傾斜操作時手不碰螢幕，避免手機自動變暗鎖定） ---------- */
+let wake=null;
+async function keepAwake(){try{if('wakeLock' in navigator&&!document.hidden&&(!wake||wake.released))wake=await navigator.wakeLock.request('screen')}catch(e){}}
+
+/* ---------- 按鈕 ---------- */
+$('bStart').addEventListener('click',()=>{initAudio();askSensor();keepAwake();$('ovStart').hidden=true;newLevel();running=true});
+$('bNext').addEventListener('click',()=>{initAudio();keepAwake();level++;$('ovWin').hidden=true;newLevel();running=true});
+$('bReset').addEventListener('click',()=>{if(!$('ovStart').hidden)return;initAudio();keepAwake();$('ovWin').hidden=true;newLevel();running=true});
+$('bCal').addEventListener('click',()=>{base=raw();$('tip').textContent=gotSensor?'已校正：目前的角度就是水平。':'讀不到陀螺儀，校正不會有作用。'});
+$('bMusic').addEventListener('click',e=>{initAudio();musicOn=!musicOn;e.currentTarget.setAttribute('aria-pressed',musicOn);if(musicG)musicG.gain.setTargetAtTime(musicOn?.3:0,AC.currentTime,.05)});
+$('bSfx').addEventListener('click',e=>{sfxOn=!sfxOn;e.currentTarget.setAttribute('aria-pressed',sfxOn)});
+document.addEventListener('visibilitychange',()=>{if(AC){if(document.hidden)AC.suspend();else AC.resume()}if(!document.hidden&&$('ovStart').hidden)keepAwake()});
+
+walls=gen(N);ball={x:.5,y:.5,vx:0,vy:0};
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
